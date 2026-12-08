@@ -1,0 +1,137 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Picture Match</title>
+<style>
+:root{color-scheme:light}
+body{font-family:system-ui,sans-serif;max-width:980px;margin:auto;padding:16px;line-height:1.4;background:#fff;color:#111}
+input,button,textarea{font:inherit;padding:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin:8px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:12px}
+.card{border:1px solid #bbb;border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px}
+.card img{width:100%;height:160px;object-fit:contain;background:#eee;border-radius:4px}
+.badge{display:inline-block;font-size:.75rem;background:#e3eefc;color:#0b3a7a;border-radius:10px;padding:2px 8px;margin:0 4px 4px 0}
+.small{font-size:.8rem;color:#555;word-break:break-word}
+.pill{margin:4px 4px 0 0;cursor:pointer}
+#subject{border-left:4px solid #0b3a7a;padding:4px 12px;margin:12px 0}
+#wt{width:100%;box-sizing:border-box}
+</style></head><body>
+<h1>Picture Match</h1>
+<label class="small">Interface / Harshe: <select id="ui"><option value="en">English</option><option value="ha">Hausa</option></select></label>
+<p data-i18n="intro"></p>
+<div class="row">
+ <label><span data-i18n="lblLang"></span><br><input id="lang" value="ha" size="6"></label>
+ <label><span data-i18n="lblTitle"></span><br><input id="title" placeholder="Kano" size="30"></label>
+ <button id="go" data-i18n="go"></button>
+ <button id="find" data-i18n="find"></button>
+</div>
+<div id="pills"></div>
+<p id="status" role="status"></p>
+<div id="subject"></div>
+<label><span data-i18n="lblWt"></span><br><textarea id="wt" rows="2" readonly></textarea></label>
+<div class="grid" id="results"></div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm=t=>t.replace(/_/g,' ').trim();
+const plain=h=>{const d=new DOMParser().parseFromString(h||'','text/html');return(d.body.textContent||'').trim().slice(0,80)};
+const LANGS=['en','fr','ar','de','es','sw','pt','ru','tr','yo','ig'];
+const JUNK=/\.(svg|ogg|oga|ogv|webm|mp3|wav|pdf|djvu|tif|tiff)$|\b(flag of|icon|logo|symbol|wikidata|edit-clear|ambox|question book|padlock|nuvola|crystal|folder|searchtool|portal|stub|wiktionary|wikiquote|location map|map marker)\b/i;
+const OKMIME=['image/jpeg','image/png','image/webp'];
+const status=m=>{$('status').textContent=m};
+const STR={
+en:{intro:'Finds Wikimedia Commons pictures that could improve a Wikipedia article. Read-only: nothing is edited.',lblLang:'Language code',lblTitle:'Article title',go:'Find pictures',find:'Find articles needing pictures',lblWt:'Wikitext to paste into the article (updates when you press Copy)',copy:'Copy wikitext',copied:'Copied',selectbelow:'Select and copy below',cap:'Caption',reading:'Reading the article…',wd:'Identifying the subject on Wikidata…',searching:'Searching Commons and other languages…',lic:'Checking licences and sizes…',notfound:'Article not found. Check the language code and title.',nonew:'No new pictures found.',nobig:'Candidates were found, but none were large enough photos.',found:'Found {n} suggestions.',check:'Check the licence and relevance before adding.',failed:'({n} sources failed.)',enter:'Enter a language code and an article title.',enterlang:'Enter a language code.',stopped:'Stopped: ',looking:'Looking for articles with no picture…',needN:'{n} of 50 random articles have no lead picture. Click one:',allhave:'All 50 random articles already have a picture. Try again.',subject:'Subject',noWd:' · no Wikidata item (text search only)',already:'Pictures already in the article',bWd:'Wikidata image',bCat:'Commons category',bUsed:'Used on ',bSearch:'Commons search',noLic:'licence: check page',noAuth:'author: check page'},
+ha:{intro:'Yana neman hotuna daga Wikimedia Commons da za su inganta labarin Wikipedia. Karantawa kawai: ba ya gyara komai.',lblLang:'Lambar harshe',lblTitle:'Sunan labari',go:'Nemi hotuna',find:'Nemi labaran da ke buƙatar hotuna',lblWt:'Rubutun wiki da za a liƙa a cikin labarin (yana sabuntawa idan ka danna Kwafi)',copy:'Kwafi rubutun wiki',copied:'An kwafa',selectbelow:'Zaɓa ka kwafa a ƙasa',cap:'Taken hoto',reading:'Ana karanta labarin…',wd:'Ana gano batun a Wikidata…',searching:'Ana bincike a Commons da sauran harsuna…',lic:'Ana duba lasisi da girma…',notfound:'Ba a samu labarin ba. Duba lambar harshe da sunan labarin.',nonew:'Ba a samu sabbin hotuna ba.',nobig:'An samu hotuna, amma babu wanda ya isa girma.',found:'An samu shawarwari {n}.',check:'Duba lasisi da dacewar hoton kafin ƙarawa.',failed:'({n} tushe sun gaza.)',enter:'Shigar da lambar harshe da sunan labari.',enterlang:'Shigar da lambar harshe.',stopped:'An tsaya: ',looking:'Ana neman labaran da ba su da hoto…',needN:'{n} daga cikin labarai 50 na bazuwar ba su da hoton farko. Danna ɗaya:',allhave:'Dukkan labarai 50 na bazuwar suna da hoto. Sake gwadawa.',subject:'Batu',noWd:' · babu abin Wikidata (bincike na rubutu kawai)',already:'Hotunan da ke cikin labarin tuni',bWd:'Hoton Wikidata',bCat:'Rukunin Commons',bUsed:'An yi amfani da shi a ',bSearch:'Binciken Commons',noLic:'lasisi: duba shafi',noAuth:'marubuci: duba shafi'}};
+let UI='en';
+try{UI=localStorage.getItem('pm-ui')||((navigator.language||'').toLowerCase().startsWith('ha')?'ha':'en');}catch(_){}
+function t(k,v){let x=(STR[UI]&&STR[UI][k])||STR.en[k]||k;if(v)for(const y in v)x=x.replace('{'+y+'}',v[y]);return x;}
+function applyUI(){document.documentElement.lang=UI;document.querySelectorAll('[data-i18n]').forEach(e=>{e.textContent=t(e.dataset.i18n);});$('ui').value=UI;}
+$('ui').onchange=()=>{UI=$('ui').value;try{localStorage.setItem('pm-ui',UI);}catch(_){}applyUI();};
+applyUI();
+async function api(host,p){
+ const r=await fetch(`https://${host}/w/api.php?`+new URLSearchParams({...p,format:'json',formatversion:2,origin:'*'}));
+ if(!r.ok)throw Error(host+' HTTP '+r.status);
+ const j=await r.json();if(j.error)throw Error(j.error.info);return j;}
+const fileKey=t=>'File:'+norm(t).replace(/^[^:]*:/,'');
+const val=c=>c&&c.mainsnak&&c.mainsnak.datavalue&&c.mainsnak.datavalue.value;
+
+async function run(lang,title){
+ $('results').innerHTML='';$('subject').innerHTML='';$('pills').innerHTML='';
+ const cand=new Map();let failed=0;
+ const add=(t,src,pts)=>{const k=fileKey(t);if(JUNK.test(k))return;
+  const c=cand.get(k)||{title:k,src:new Set(),score:0};
+  if(!c.src.has(src)){c.src.add(src);c.score+=pts;}cand.set(k,c);};
+ status(t('reading'));
+ const q=await api(`${lang}.wikipedia.org`,{action:'query',titles:title,redirects:1,prop:'pageprops|images|extracts',ppprop:'wikibase_item',imlimit:'max',exintro:1,explaintext:1,exchars:300});
+ const pg=q.query.pages[0];
+ if(pg.missing){status(t('notfound'));return;}
+ const have=new Set((pg.images||[]).map(i=>fileKey(i.title)));
+ const qid=pg.pageprops&&pg.pageprops.wikibase_item;
+ let label=pg.title,ent=null;
+ if(qid){
+  status(t('wd'));
+  const w=await api('www.wikidata.org',{action:'wbgetentities',ids:qid,props:'claims|sitelinks|labels',languages:'en'});
+  ent=w.entities&&w.entities[qid];
+  if(ent&&ent.labels&&ent.labels.en)label=ent.labels.en.value;
+ }
+ $('subject').innerHTML=`<strong>${esc(pg.title)}</strong>${qid?` · <a target="_blank" rel="noopener" href="https://www.wikidata.org/wiki/${esc(qid)}">${esc(qid)}</a>`:t('noWd')}
+  ${ent&&ent.labels&&ent.labels.en?`<br>${esc(t('subject'))}: ${esc(label)}`:''}<br><span class="small">${esc(pg.extract||'')}</span><br><span class="small">${esc(t('already'))}: ${have.size}</span>`;
+ status(t('searching'));
+ const jobs=[];
+ if(ent){
+  const cl=ent.claims||{};
+  (cl.P18||[]).forEach(c=>{const v=val(c);if(v)add(v,'wikidata',3);});
+  const cat=val((cl.P373||[])[0]);
+  const cs=ent.sitelinks&&ent.sitelinks.commonswiki&&ent.sitelinks.commonswiki.title;
+  const catTitle=cat?'Category:'+cat:(cs&&/^Category:/i.test(cs)?cs:null);
+  if(catTitle)jobs.push(api('commons.wikimedia.org',{action:'query',list:'categorymembers',cmtitle:catTitle,cmtype:'file',cmlimit:40}).then(r=>r.query.categorymembers.forEach(m=>add(m.title,'category',2))));
+  for(const l of LANGS){
+   if(l===lang)continue;const s=ent.sitelinks&&ent.sitelinks[l+'wiki'];
+   if(s)jobs.push(api(`${l}.wikipedia.org`,{action:'query',titles:s.title,prop:'images',imlimit:'max'}).then(r=>{(r.query.pages[0].images||[]).forEach(i=>add(i.title,'used:'+l,1));}));
+  }
+ }
+ jobs.push(api('commons.wikimedia.org',{action:'query',list:'search',srsearch:label,srnamespace:6,srlimit:20}).then(r=>r.query.search.forEach(m=>add(m.title,'search',1))));
+ (await Promise.allSettled(jobs)).forEach(r=>{if(r.status==='rejected')failed++;});
+ const pick=[...cand.values()].filter(c=>!have.has(c.title)).sort((a,b)=>b.score-a.score).slice(0,100);
+ if(!pick.length){status(t('nonew')+(failed?' '+t('failed',{n:failed}):''));return;}
+ status(t('lic'));
+ const info={};
+ for(let i=0;i<pick.length;i+=50){
+  const r=await api('commons.wikimedia.org',{action:'query',titles:pick.slice(i,i+50).map(c=>c.title).join('|'),prop:'imageinfo',iiprop:'url|size|mime|extmetadata',iiurlwidth:320,iiextmetadatafilter:'LicenseShortName|Artist'});
+  const nm={};(r.query.normalized||[]).forEach(n=>{nm[n.from]=n.to;});
+  (r.query.pages||[]).forEach(p=>{if(p.missing||!p.imageinfo)return;info[p.title]=p.imageinfo[0];info['_'+p.title]=1;});
+  pick.slice(i,i+50).forEach(c=>{if(nm[c.title]&&info[nm[c.title]])info[c.title]=info[nm[c.title]];});
+ }
+ const good=pick.map(c=>({c,ii:info[c.title]})).filter(x=>x.ii&&OKMIME.includes(x.ii.mime)&&x.ii.width>=400&&/^https:\/\//.test(x.ii.thumburl||'')&&/^https:\/\//.test(x.ii.descriptionurl||''))
+  .sort((a,b)=>b.c.score-a.c.score||b.ii.width-a.ii.width).slice(0,30);
+ if(!good.length){status(t('nobig'));return;}
+ $('results').innerHTML=good.map(({c,ii})=>{
+  const used=[...c.src].filter(s=>s.startsWith('used:')).map(s=>s.slice(5));
+  const b=[];if(c.src.has('wikidata'))b.push(t('bWd'));if(c.src.has('category'))b.push(t('bCat'));
+  if(used.length)b.push(t('bUsed')+used.join(', '));if(c.src.has('search'))b.push(t('bSearch'));
+  const md=ii.extmetadata||{};const name=c.title.replace(/^File:/,'');
+  return `<div class="card"><a href="${esc(ii.descriptionurl)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(ii.thumburl)}" alt=""></a>
+  <div>${b.map(x=>`<span class="badge">${esc(x)}</span>`).join('')}</div>
+  <div class="small">${esc(name)}<br>${esc(md.LicenseShortName?md.LicenseShortName.value:t('noLic'))} · ${esc(plain(md.Artist&&md.Artist.value)||t('noAuth'))}</div>
+  <input class="cap" value="${esc(label)}" aria-label="${esc(t('cap'))}"><button data-name="${esc(name)}">${esc(t('copy'))}</button></div>`;}).join('');
+ status(t('found',{n:good.length})+(failed?' '+t('failed',{n:failed}):'')+' '+t('check'));
+}
+$('results').addEventListener('click',async e=>{
+ const b=e.target.closest('button[data-name]');if(!b)return;
+ const cap=b.parentElement.querySelector('.cap').value.replace(/[|\]\[]/g,' ').trim();
+ const w=`[[File:${b.dataset.name}|thumb|${cap}]]`;$('wt').value=w;
+ try{await navigator.clipboard.writeText(w);b.textContent=t('copied');}catch(_){$('wt').select();b.textContent=t('selectbelow');}
+});
+const start=()=>{const lang=$('lang').value.trim().toLowerCase(),title=$('title').value.trim();
+ if(!/^[a-z][a-z-]{1,19}$/.test(lang)||!title){status(t('enter'));return;}
+ $('go').disabled=true;run(lang,title).catch(e=>status(t('stopped')+e.message)).finally(()=>{$('go').disabled=false;});};
+$('go').onclick=start;
+$('title').addEventListener('keydown',e=>{if(e.key==='Enter')start();});
+$('find').onclick=async()=>{
+ const lang=$('lang').value.trim().toLowerCase();
+ if(!/^[a-z][a-z-]{1,19}$/.test(lang)){status(t('enterlang'));return;}
+ status(t('looking'));$('pills').innerHTML='';
+ try{const r=await api(`${lang}.wikipedia.org`,{action:'query',generator:'random',grnnamespace:0,grnfilterredir:'nonredirects',grnlimit:50,prop:'pageimages',piprop:'name'});
+  const need=(r.query.pages||[]).filter(p=>!p.pageimage);
+  $('pills').innerHTML=need.length?need.map(p=>`<button class="pill" data-t="${esc(p.title)}">${esc(p.title)}</button>`).join(''):'';
+  status(need.length?t('needN',{n:need.length}):t('allhave'));
+ }catch(e){status(t('stopped')+e.message);}};
+$('pills').addEventListener('click',e=>{const b=e.target.closest('button[data-t]');if(b){$('title').value=b.dataset.t;start();}});
+</script></body></html>
