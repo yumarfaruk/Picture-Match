@@ -22,7 +22,7 @@ searching several sites and checking licences.
 5. It shows thumbnails with the reason, licence and author, and a button that copies
    `[[File:...|thumb|caption]]` for pasting into the article.
 
-A second button samples 50 random articles and lists those with no lead picture.
+The second button (Find articles needing pictures) samples random articles and lists those with no lead picture.
 
 The tool is read-only. It never edits any wiki. The only thing stored in the browser is
 the interface-language choice (localStorage).
@@ -32,18 +32,11 @@ the interface-language choice (localStorage).
   picture is relevant and that its licence is acceptable.
 - Articles without a Wikidata item only get the text search.
 - It does not yet suggest which section a picture belongs in.
-- The Hausa interface text needs review by a native speaker.
+
 
 ## Run locally
 Open `index.html` in a browser. There is no build step and no server code: it calls the
 public Wikimedia APIs (MediaWiki Action API and Wikidata) directly with `origin=*`.
-
-## Deploy on Toolforge (static)
-1. Create a tool in Toolsadmin (https://toolsadmin.wikimedia.org), e.g. `picture-match`.
-2. `ssh <user>@login.toolforge.org`, then `become picture-match`.
-3. Put `index.html` in `~/public_html/`.
-4. `webservice start` (check Wikitech's "My first static HTML tool" for the current command).
-5. Visit https://picture-match.toolforge.org/
 
 ## Licence
 MIT. Pictures suggested by the tool keep their own Commons licences.
